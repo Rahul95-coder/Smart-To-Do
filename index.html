@@ -1,0 +1,772 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Smart To-Do v4 — Rahul Vishwakarma</title>
+
+  <!-- Tailwind via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #f7f9fb;
+      --card: #ffffff;
+      --muted: #6b7280;
+      --accent: #2563eb; /* blue */
+      --accent-2: #0f172a; /* dark navy */
+    }
+    html.dark {
+      --bg: #0b1220;
+      --card: #071026;
+      --muted: #9ca3af;
+      --accent: #60a5fa;
+      --accent-2: #e6eefc;
+    }
+    body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; background: var(--bg); color: var(--accent-2); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+
+    .card { background: var(--card); border-radius: .75rem; box-shadow: 0 6px 18px rgba(16,24,40,0.06); }
+    html.dark .card { box-shadow: 0 10px 28px rgba(2,6,23,0.6); }
+    .muted { color: var(--muted); }
+    .ring-accent { box-shadow: 0 0 0 4px rgba(37,99,235,0.06); border-radius: .5rem; }
+    .small { font-size: 0.85rem; }
+    /* progress ring */
+    .ring { transform: rotate(-90deg); }
+    /* inline edit highlight */
+    .editing { outline: 2px dashed rgba(37,99,235,0.18); border-radius: .375rem; padding: .25rem; }
+    /* subtasks style */
+    .subtask { font-size: .9rem; color: var(--muted); padding-left: .5rem; }
+    /* responsive scrollbar fallback */
+    .scrollbox { max-height: 56vh; overflow:auto; padding-right:6px; }
+    /* small transitions */
+    .smooth { transition: all 220ms cubic-bezier(.2,.8,.2,1); }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <div class="max-w-6xl mx-auto p-6">
+
+    <!-- Header -->
+    <header class="flex items-center justify-between mb-6">
+      <div>
+        <div class="flex items-center gap-3">
+          <div class="w-12 h-12 rounded-lg card flex items-center justify-center">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden>
+              <path d="M3 7h18M3 12h18M3 17h18" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div>
+            <h1 id="greeting" class="text-2xl font-semibold">Hello — Rahul</h1>
+            <div class="text-sm muted">Smart To-Do • Professional Edition</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <div class="text-right small muted hidden md:block">
+          <div id="local-time"></div>
+          <div id="tz" class="muted text-xs"></div>
+        </div>
+
+        <button id="export-json" class="px-3 py-2 bg-white card small rounded-md shadow-sm hover:bg-gray-50">Export JSON</button>
+        <button id="export-csv" class="px-3 py-2 bg-white card small rounded-md shadow-sm hover:bg-gray-50">Export CSV</button>
+        <input type="file" id="import-file" accept="application/json" class="hidden">
+        <button id="import-json" class="px-3 py-2 bg-white card small rounded-md shadow-sm hover:bg-gray-50">Import JSON</button>
+
+        <button id="theme-toggle" class="px-3 py-2 bg-white card small rounded-md shadow-sm hover:bg-gray-50">Auto</button>
+      </div>
+    </header>
+
+    <!-- Main grid -->
+    <main class="grid grid-cols-12 gap-6">
+
+      <!-- Left column: Add / Controls -->
+      <section class="col-span-12 md:col-span-4 space-y-4">
+
+        <!-- Add Task card -->
+        <div class="card p-4">
+          <h2 class="font-semibold text-lg">Add Task</h2>
+          <form id="task-form" class="mt-3 space-y-3" onsubmit="return false;">
+            <div>
+              <label class="small muted">Title</label>
+              <input id="title" class="w-full border rounded px-3 py-2 small" placeholder="Write a short task title" required>
+            </div>
+
+            <div>
+              <label class="small muted">Notes (optional)</label>
+              <textarea id="notes" class="w-full border rounded px-3 py-2 small" rows="2" placeholder="Add details or instructions"></textarea>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="small muted">Due date</label>
+                <input id="due" type="date" class="w-full border rounded px-3 py-2 small">
+              </div>
+              <div>
+                <label class="small muted">Reminder (mins before due)</label>
+                <input id="reminder" type="number" min="0" value="0" class="w-full border rounded px-3 py-2 small" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3">
+              <div>
+                <label class="small muted">Category</label>
+                <select id="category" class="w-full border rounded px-3 py-2 small">
+                  <option>Work</option>
+                  <option>Study</option>
+                  <option>Personal</option>
+                  <option>Other</option>
+                </select>
+              </div>
+              <div>
+                <label class="small muted">Priority</label>
+                <select id="priority" class="w-full border rounded px-3 py-2 small">
+                  <option>Medium</option>
+                  <option>High</option>
+                  <option>Low</option>
+                </select>
+              </div>
+              <div>
+                <label class="small muted">Subtasks (comma)</label>
+                <input id="subtasks" class="w-full border rounded px-3 py-2 small" placeholder="e.g., collect samples,confirm slot" />
+              </div>
+            </div>
+
+            <div class="flex gap-2 items-center">
+              <button id="add-btn" class="px-4 py-2 bg-blue-600 text-white rounded shadow-sm">Add Task</button>
+              <button id="clear-all" class="px-3 py-2 bg-white card small rounded-md">Clear All</button>
+              <div id="form-status" class="muted small ml-2"></div>
+            </div>
+          </form>
+        </div>
+
+        <!-- Quick Filters -->
+        <div class="card p-4">
+          <h3 class="font-semibold small">Filters</h3>
+          <div class="mt-3 space-y-3">
+            <input id="search" placeholder="Search title, notes or tags" class="w-full border rounded px-3 py-2 small" />
+            <div class="grid grid-cols-2 gap-2">
+              <select id="filter-status" class="w-full border rounded px-3 py-2 small">
+                <option value="all">All</option>
+                <option value="active">Active</option>
+                <option value="completed">Completed</option>
+                <option value="overdue">Overdue</option>
+              </select>
+              <select id="filter-priority" class="w-full border rounded px-3 py-2 small">
+                <option value="all">Any priority</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+            </div>
+            <select id="filter-category" class="w-full border rounded px-3 py-2 small">
+              <option value="all">All categories</option>
+            </select>
+
+            <div class="flex gap-2 mt-2">
+              <button id="sort-btn" class="px-3 py-2 bg-white card small rounded-md">Sort: Newest</button>
+              <button id="clear-completed" class="px-3 py-2 bg-white card small rounded-md">Clear Done</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Stats & Progress -->
+        <div class="card p-4">
+          <h3 class="font-semibold small">Stats</h3>
+          <div class="mt-3 grid grid-cols-2 gap-3">
+            <div class="p-3 bg-gray-50 rounded small">
+              <div class="muted small">Total</div>
+              <div id="stat-total" class="text-xl font-semibold">0</div>
+            </div>
+            <div class="p-3 bg-gray-50 rounded small">
+              <div class="muted small">Completed</div>
+              <div id="stat-done" class="text-xl font-semibold">0</div>
+            </div>
+            <div class="p-3 bg-gray-50 rounded small">
+              <div class="muted small">Overdue</div>
+              <div id="stat-over" class="text-xl font-semibold text-red-500">0</div>
+            </div>
+            <div class="p-3 bg-gray-50 rounded small">
+              <div class="muted small">Due Today</div>
+              <div id="stat-today" class="text-xl font-semibold">0</div>
+            </div>
+          </div>
+
+          <!-- Progress ring -->
+          <div class="mt-4 flex items-center gap-4">
+            <svg class="ring w-20 h-20" viewBox="0 0 36 36">
+              <path stroke="#e6eaf2" stroke-width="3" fill="none" d="M18 2a16 16 0 1 0 0 32a16 16 0 1 0 0-32"></path>
+              <path id="progress-ring" stroke="#2563eb" stroke-width="3" fill="none" stroke-linecap="round" d=""></path>
+            </svg>
+            <div>
+              <div class="muted small">Completion</div>
+              <div id="progress-num" class="text-2xl font-semibold">0%</div>
+            </div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- Right column: Tasks list & details -->
+      <section class="col-span-12 md:col-span-8 space-y-4">
+
+        <div class="card p-4">
+          <div class="flex items-center justify-between">
+            <h2 class="font-semibold">Tasks</h2>
+            <div class="muted small" id="list-info">0 tasks</div>
+          </div>
+
+          <div class="mt-4 scrollbox space-y-3" id="tasks-container">
+            <!-- tasks injected here -->
+            <p class="muted small">No tasks yet — add one on the left.</p>
+          </div>
+        </div>
+
+        <!-- task detail / help -->
+        <div class="card p-4 small muted">
+          <strong>Keyboard & Tips:</strong>
+          <ul class="list-disc pl-5 mt-2">
+            <li>Press <kbd>Enter</kbd> in title to add quickly.</li>
+            <li>Double-click a task title to edit inline.</li>
+            <li>Use reminders to get browser notifications (permission required).</li>
+          </ul>
+        </div>
+
+      </section>
+
+    </main>
+
+  </div>
+
+  <!-- Hidden import inputs -->
+  <input type="file" id="import-file-hidden" accept="application/json" class="hidden" />
+
+  <script>
+  // Smart To-Do v4 — Professional Edition
+  (function () {
+    // ------- Helpers -------
+    const $ = (sel, root=document) => root.querySelector(sel);
+    const $$ = (sel, root=document) => Array.from(root.querySelectorAll(sel));
+    const STORAGE_KEY = 'smart_todo_v4';
+
+    // Elements
+    const titleEl = $('#title'), notesEl = $('#notes'), dueEl = $('#due'), reminderEl = $('#reminder');
+    const categoryEl = $('#category'), priorityEl = $('#priority'), subtasksEl = $('#subtasks');
+    const addBtn = $('#add-btn'), clearAllBtn = $('#clear-all'), clearCompletedBtn = $('#clear-completed');
+    const tasksContainer = $('#tasks-container');
+    const searchEl = $('#search'), filterStatus = $('#filter-status'), filterPriority = $('#filter-priority');
+    const filterCategory = $('#filter-category'), sortBtn = $('#sort-btn');
+    const statTotal = $('#stat-total'), statDone = $('#stat-done'), statOver = $('#stat-over'), statToday = $('#stat-today');
+    const progressRing = $('#progress-ring'), progressNum = $('#progress-num'), listInfo = $('#list-info');
+    const exportJson = $('#export-json'), importJson = $('#import-json'), importFileHidden = $('#import-file-hidden'), exportCsv = $('#export-csv');
+    const themeToggle = $('#theme-toggle'), greetingEl = $('#greeting'), localTimeEl = $('#local-time'), tzEl = $('#tz');
+    const formStatus = $('#form-status');
+
+    // State
+    let tasks = [];
+    let sortMode = 'new'; // new | due
+    let editingId = null;
+    let reminderTimers = {}; // id -> timeout
+
+    // Utilities
+    function uid(){ return 't_' + Math.random().toString(36).slice(2,9); }
+    function todayISO(){ return new Date().toISOString().slice(0,10); }
+    function isOverdue(t){ return t.due && !t.completed && t.due < todayISO(); }
+    function isToday(t){ return t.due && t.due === todayISO(); }
+
+    // Load/Save
+    function load() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        tasks = raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        tasks = [];
+      }
+    }
+    function save() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+      render();
+    }
+
+    // Greeting & local time
+    function updateGreeting() {
+      const now = new Date();
+      const h = now.getHours();
+      const msg = h < 12 ? 'Good morning' : (h < 18 ? 'Good afternoon' : 'Good evening');
+      greetingEl.textContent = `${msg}, Rahul 👋`;
+      localTimeEl.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      tzEl.textContent = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    }
+    setInterval(updateGreeting, 1000 * 30);
+    updateGreeting();
+
+    // Theme - Auto / Dark / Light
+    function applyAutoTheme(){
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+      themeToggle.textContent = 'Auto';
+      localStorage.removeItem('todo_theme');
+    }
+    function applyDark(){ document.documentElement.classList.add('dark'); themeToggle.textContent='Dark'; localStorage.setItem('todo_theme','dark'); }
+    function applyLight(){ document.documentElement.classList.remove('dark'); themeToggle.textContent='Light'; localStorage.setItem('todo_theme','light'); }
+    const savedTheme = localStorage.getItem('todo_theme');
+    if (savedTheme === 'dark') applyDark(); else if (savedTheme === 'light') applyLight(); else applyAutoTheme();
+    themeToggle.addEventListener('click', ()=>{
+      const s = localStorage.getItem('todo_theme');
+      if (!s) applyDark();
+      else if (s === 'dark') applyLight();
+      else applyAutoTheme();
+    });
+    if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', ()=>{ if(!localStorage.getItem('todo_theme')) applyAutoTheme(); });
+
+    // Progress ring drawing (SVG stroke-dasharray)
+    function setProgress(percent) {
+      const radius = 16; // path centered at 18 viewbox
+      const circumference = 2 * Math.PI * radius;
+      const offset = circumference * (1 - percent / 100);
+      progressRing.setAttribute('d', describeArc(18,18,16,0,360 * percent / 100));
+      // fallback numeric
+      progressNum.textContent = percent + '%';
+    }
+
+    // Helper: describeArc produces path for progress (approx using stroke-dasharray not used) - simpler: draw circle segment using stroke-dasharray
+    function describeArc(cx, cy, r, startAngle, endAngle){
+      // compute path for full circle segment (using SVG arc)
+      // We will instead set stroke-dasharray through style in simpler way
+      const start = polarToCartesian(cx,cy,r,endAngle);
+      const end = polarToCartesian(cx,cy,r,startAngle);
+      const largeArcFlag = endAngle - startAngle <= 180 ? '0' : '1';
+      const d = [
+        'M', start.x, start.y,
+        'A', r, r, 0, largeArcFlag, 0, end.x, end.y
+      ].join(' ');
+      return d;
+    }
+    function polarToCartesian(cx, cy, r, deg) {
+      const rad = (deg-90) * Math.PI / 180.0;
+      return { x: cx + (r * Math.cos(rad)), y: cy + (r * Math.sin(rad)) };
+    }
+
+    // Reminders & Notifications
+    function requestNotificationPermission() {
+      if (!('Notification' in window)) return;
+      if (Notification.permission === 'default') Notification.requestPermission();
+    }
+    requestNotificationPermission();
+
+    function scheduleReminders() {
+      // clear existing timers
+      Object.values(reminderTimers).forEach(t => clearTimeout(t));
+      reminderTimers = {};
+      const now = Date.now();
+      tasks.forEach(task => {
+        if (task.reminderMinutes && task.due && !task.completed) {
+          // compute trigger time: task.due at 00:00 minus reminderMinutes (or if due is a datetime? we only have date)
+          // We'll schedule notification at (dueDate at 09:00) - reminderMinutes (to keep it sensible)
+          const dueDate = new Date(task.due + 'T09:00:00').getTime();
+          const trigger = dueDate - (Number(task.reminderMinutes) * 60 * 1000);
+          const delay = trigger - now;
+          if (delay > 0 && delay < 2147483647) {
+            reminderTimers[task.id] = setTimeout(() => {
+              showNotification(task);
+            }, delay);
+          }
+        }
+      });
+    }
+
+    function showNotification(task) {
+      if (Notification.permission === 'granted') {
+        new Notification(task.title, {
+          body: (task.notes || '') + (task.due ? ' • Due: ' + task.due : ''),
+          tag: task.id,
+        });
+      } else {
+        // fallback in-page banner
+        alert('Reminder: ' + task.title + (task.due ? ' (Due: ' + task.due + ')' : ''));
+      }
+    }
+
+    // Render tasks list
+    function render() {
+      // Filters & search
+      const q = (searchEl.value || '').toLowerCase();
+      const status = filterStatus.value;
+      const prioFilter = filterPriority.value;
+      const catFilter = filterCategory.value;
+
+      // Sorting
+      let out = tasks.slice();
+      if (sortMode === 'new') out.sort((a,b) => (b.createdAt||'').localeCompare(a.createdAt||''));
+      else if (sortMode === 'due') out.sort((a,b) => {
+        if (a.due && b.due) return a.due.localeCompare(b.due);
+        if (a.due) return -1;
+        if (b.due) return 1;
+        return (b.createdAt||'').localeCompare(a.createdAt||'');
+      });
+
+      // Apply filters
+      out = out.filter(t => {
+        if (q) {
+          const hay = (t.title + ' ' + (t.notes||'') + ' ' + (t.tags||[]).join(' ') + ' ' + (t.category||'')).toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        if (status === 'active' && t.completed) return false;
+        if (status === 'completed' && !t.completed) return false;
+        if (status === 'overdue' && !isOverdue(t)) return false;
+        if (prioFilter !== 'all' && prioFilter && t.priority !== prioFilter) return false;
+        if (catFilter !== 'all' && catFilter && t.category !== catFilter) return false;
+        return true;
+      });
+
+      // Render DOM
+      tasksContainer.innerHTML = '';
+      if (!out.length) {
+        tasksContainer.innerHTML = '<p class="muted small">No matching tasks.</p>';
+      } else {
+        out.forEach(task => tasksContainer.appendChild(makeTaskNode(task)));
+      }
+
+      // Stats
+      const total = tasks.length;
+      const done = tasks.filter(t => t.completed).length;
+      const overdue = tasks.filter(t => isOverdue(t)).length;
+      const dueToday = tasks.filter(t => isToday(t)).length;
+      statTotal.textContent = total;
+      statDone.textContent = done;
+      statOver.textContent = overdue;
+      statToday.textContent = dueToday;
+      listInfo.textContent = `${out.length} shown • ${total} total`;
+
+      const pct = total ? Math.round((done/total)*100) : 0;
+      progressNum.textContent = pct + '%';
+      // draw progress ring via stroke-dasharray on an implicit circle (we'll approximate)
+      // We'll update the path with arc length proportional
+      const circumference = 2 * Math.PI * 16; // r=16
+      const dash = (pct/100) * circumference;
+      progressRing.setAttribute('stroke-dasharray', `${dash} ${circumference-dash}`);
+      // schedule reminders
+      scheduleReminders();
+    }
+
+    function makeTaskNode(task) {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'p-3 rounded card smooth flex flex-col md:flex-row md:items-start gap-3';
+
+      // Left: checkbox and meta
+      const left = document.createElement('div'); left.className = 'flex items-start gap-3 flex-1';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!task.completed;
+      cb.className = 'mt-1';
+      cb.addEventListener('change', () => {
+        task.completed = cb.checked;
+        task.updatedAt = new Date().toISOString();
+        save();
+      });
+
+      const meta = document.createElement('div'); meta.className = 'flex-1';
+      const title = document.createElement('div'); title.className = 'font-semibold small';
+      title.textContent = task.title;
+      if (task.completed) title.style.textDecoration = 'line-through';
+
+      // Inline edit on double-click
+      title.addEventListener('dblclick', () => {
+        openInlineEdit(task, title);
+      });
+
+      const sub = document.createElement('div'); sub.className = 'text-sm muted mt-1 small';
+      const parts = [];
+      if (task.category) parts.push(task.category);
+      if (task.priority) parts.push(task.priority);
+      if (task.due) {
+        let s = 'Due: ' + task.due;
+        if (isOverdue(task)) s += ' (Overdue)';
+        else if (isToday(task)) s += ' (Today)';
+        parts.push(s);
+      }
+      sub.textContent = parts.join(' • ');
+
+      // notes
+      const notes = document.createElement('div'); notes.className = 'text-sm muted mt-2 small';
+      notes.textContent = task.notes || '';
+
+      left.appendChild(cb);
+      meta.appendChild(title);
+      meta.appendChild(sub);
+      meta.appendChild(notes);
+
+      // subtasks
+      if (task.subtasks && task.subtasks.length) {
+        const ul = document.createElement('ul');
+        ul.className = 'mt-2 small';
+        task.subtasks.forEach((st, i) => {
+          const li = document.createElement('li');
+          li.className = 'subtask';
+          const sCb = document.createElement('input'); sCb.type = 'checkbox'; sCb.checked = !!st.done; sCb.className = 'mr-2';
+          sCb.addEventListener('change', () => {
+            task.subtasks[i].done = sCb.checked;
+            save();
+          });
+          li.appendChild(sCb);
+          li.appendChild(document.createTextNode(st.text));
+          ul.appendChild(li);
+        });
+        meta.appendChild(ul);
+      }
+
+      // Right: actions
+      const right = document.createElement('div'); right.className = 'flex flex-col items-end gap-2';
+
+      const tagWrap = document.createElement('div'); tagWrap.className = 'flex gap-2 items-center small';
+      if (task.priority === 'High') {
+        const p = document.createElement('span'); p.className = 'px-2 py-1 rounded priority-high'; p.textContent = 'High';
+        tagWrap.appendChild(p);
+      } else if (task.priority === 'Medium') {
+        const p = document.createElement('span'); p.className = 'px-2 py-1 rounded priority-medium'; p.textContent = 'Medium';
+        tagWrap.appendChild(p);
+      } else {
+        const p = document.createElement('span'); p.className = 'px-2 py-1 rounded priority-low'; p.textContent = 'Low';
+        tagWrap.appendChild(p);
+      }
+      if (task.tags && task.tags.length) {
+        const tagsSpan = document.createElement('span'); tagsSpan.className = 'muted small';
+        tagsSpan.textContent = task.tags.join(', ');
+        tagWrap.appendChild(tagsSpan);
+      }
+
+      // action buttons
+      const actions = document.createElement('div'); actions.className = 'flex gap-2';
+      const editBtn = document.createElement('button'); editBtn.className = 'px-3 py-1 small rounded bg-white card'; editBtn.textContent = 'Edit';
+      const delBtn = document.createElement('button'); delBtn.className = 'px-3 py-1 small rounded bg-red-600 text-white'; delBtn.textContent = 'Delete';
+      editBtn.addEventListener('click', ()=> openEditModal(task));
+      delBtn.addEventListener('click', ()=> {
+        if (!confirm('Delete this task?')) return;
+        tasks = tasks.filter(t => t.id !== task.id);
+        save();
+      });
+
+      const remindBtn = document.createElement('button'); remindBtn.className = 'px-3 py-1 small rounded bg-white card'; remindBtn.textContent = 'Remind';
+      remindBtn.addEventListener('click', ()=> {
+        if (Notification.permission !== 'granted') {
+          Notification.requestPermission().then(() => alert('Notification permission requested. You may need to allow it in the browser.'));
+        } else {
+          showNotification(task);
+        }
+      });
+
+      actions.appendChild(remindBtn);
+      actions.appendChild(editBtn);
+      actions.appendChild(delBtn);
+
+      right.appendChild(tagWrap);
+      right.appendChild(actions);
+
+      wrapper.appendChild(left);
+      wrapper.appendChild(right);
+
+      return wrapper;
+    }
+
+    // Inline edit function (double click)
+    function openInlineEdit(task, titleNode) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = task.title;
+      input.className = 'w-full border rounded px-2 py-1 small editing';
+      titleNode.replaceWith(input);
+      input.focus();
+      input.select();
+
+      function commit() {
+        const v = input.value.trim();
+        if (v) {
+          task.title = v;
+          task.updatedAt = new Date().toISOString();
+          save();
+        }
+        input.replaceWith(titleNode);
+        titleNode.textContent = task.title;
+      }
+      input.addEventListener('blur', commit);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') commit();
+        if (e.key === 'Escape') { input.replaceWith(titleNode); }
+      });
+    }
+
+    // Edit modal (simple prompt-style)
+    function openEditModal(task) {
+      const newTitle = prompt('Edit title', task.title);
+      if (newTitle === null) return;
+      task.title = newTitle.trim() || task.title;
+      const newNotes = prompt('Edit notes', task.notes || '');
+      if (newNotes !== null) task.notes = newNotes;
+      // category
+      const newCat = prompt('Category', task.category || '');
+      if (newCat !== null) task.category = newCat;
+      // priority
+      const newPr = prompt('Priority (High/Medium/Low)', task.priority);
+      if (newPr !== null) task.priority = newPr;
+      save();
+    }
+
+    // Notification helper
+    function showNotification(task) {
+      if (Notification.permission === 'granted') {
+        new Notification(task.title, { body: (task.notes || '') + (task.due ? ' • Due: ' + task.due : ''), tag: task.id });
+      } else {
+        alert('Reminder: ' + task.title + (task.due ? ' (Due: ' + task.due + ')' : ''));
+      }
+    }
+
+    // Add new task
+    addBtn.addEventListener('click', () => {
+      const title = titleEl.value.trim();
+      if (!title) { formStatus.textContent = 'Title required'; setTimeout(()=> formStatus.textContent = '', 1500); return; }
+      const t = {
+        id: uid(),
+        title,
+        notes: notesEl.value.trim(),
+        due: dueEl.value || '',
+        reminderMinutes: Number(reminderEl.value || 0),
+        category: categoryEl.value,
+        priority: priorityEl.value,
+        tags: [], // optional
+        subtasks: (subtasksEl.value || '').split(',').map(s => ({ text: s.trim(), done: false })).filter(s => s.text),
+        completed: false,
+        createdAt: new Date().toISOString()
+      };
+      tasks.push(t);
+      titleEl.value=''; notesEl.value=''; dueEl.value=''; reminderEl.value='0'; subtasksEl.value=''; priorityEl.value='Medium'; categoryEl.value='Work';
+      save();
+      formStatus.textContent = 'Added';
+      setTimeout(()=> formStatus.textContent = '', 1200);
+    });
+
+    clearAllBtn.addEventListener('click', ()=> {
+      if (!confirm('Clear ALL tasks? This cannot be undone.')) return;
+      tasks = []; save();
+    });
+
+    clearCompletedBtn.addEventListener('click', ()=> {
+      if (!confirm('Clear completed tasks?')) return;
+      tasks = tasks.filter(t => !t.completed); save();
+    });
+
+    // Export / Import
+    exportJson.addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(tasks, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'smart-todo-v4-'+todayISO()+'.json'; a.click();
+      URL.revokeObjectURL(url);
+    });
+    exportCsv.addEventListener('click', () => {
+      if (!tasks.length) return alert('No tasks to export');
+      const keys = ['id','title','notes','due','reminderMinutes','category','priority','subtasks','completed','createdAt','updatedAt'];
+      const rows = tasks.map(t => keys.map(k => {
+        let v = t[k];
+        if (Array.isArray(v)) v = v.map(x => x.text ? x.text+'|'+(x.done?'1':'0') : '').join(';');
+        return `"${String(v||'').replace(/"/g,'""')}"`;
+      }).join(',')).join('\n');
+      const csv = keys.join(',') + '\n' + rows;
+      const blob = new Blob([csv], { type:'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'smart-todo-v4-'+todayISO()+'.csv'; a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    importJson.addEventListener('click', ()=> importFileHidden.click());
+    importFileHidden.addEventListener('change', (e)=> {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          if (!Array.isArray(data)) throw new Error('Invalid file');
+          let added = 0;
+          data.forEach(item => {
+            if (!item.id) item.id = uid();
+            if (!tasks.find(t => t.id === item.id)) { tasks.push(item); added++; }
+          });
+          save();
+          alert('Imported ' + added + ' tasks.');
+        } catch (err) {
+          alert('Import failed: invalid JSON');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    });
+
+    // Search & filters
+    [searchEl, filterStatus, filterPriority, filterCategory].forEach(el => el.addEventListener('input', render));
+    // sort
+    sortBtn.addEventListener('click', ()=> {
+      sortMode = sortMode === 'new' ? 'due' : 'new';
+      sortBtn.textContent = sortMode === 'new' ? 'Sort: Newest' : 'Sort: Due';
+      render();
+    });
+
+    // Inline keyboard shortcuts
+    titleEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') addBtn.click(); });
+    window.addEventListener('keydown', (e) => { if (e.key === '/') { e.preventDefault(); searchEl.focus(); } });
+
+    // Category filter population
+    function updateCategoryFilter() {
+      const cats = Array.from(new Set(tasks.map(t=>t.category).filter(Boolean)));
+      filterCategory.innerHTML = '<option value="all">All categories</option>';
+      cats.forEach(c => { const o = document.createElement('option'); o.value = c; o.textContent = c; filterCategory.appendChild(o); });
+    }
+
+    // schedule reminders for new/loaded tasks
+    function scheduleReminders() {
+      // clear all timers first
+      for (const id in reminderTimers) clearTimeout(reminderTimers[id]);
+      reminderTimers = {};
+      const now = Date.now();
+      tasks.forEach(task => {
+        if (!task.due || task.completed || !task.reminderMinutes) return;
+        // schedule at dueDate 09:00 minus reminderMinutes
+        const dueDate = new Date(task.due + 'T09:00:00').getTime();
+        const trigger = dueDate - (Number(task.reminderMinutes) * 60 * 1000);
+        const delay = trigger - now;
+        if (delay > 0 && delay < 2147483647) {
+          reminderTimers[task.id] = setTimeout(()=> showNotification(task), delay);
+        }
+      });
+    }
+
+    // initial load + render
+    function init() {
+      load();
+      // set default category select to Work etc.
+      categoryEl.value = categoryEl.value || 'Work';
+      priorityEl.value = priorityEl.value || 'Medium';
+      render();
+      updateLocalTime();
+      setInterval(updateLocalTime, 60000);
+      scheduleReminders();
+    }
+
+    function updateLocalTime() {
+      const now = new Date();
+      if (localTimeEl) localTimeEl.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    // Render helper for task node creation is above
+    // Call render to show tasks
+    render();
+
+    // Expose save to inner functions
+    window.smartTodoSave = save;
+
+    // initialize
+    init();
+
+  })();
+  </script>
+</body>
+</html>
